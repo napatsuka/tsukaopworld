@@ -1,5 +1,5 @@
 import { Sharpness, pixelRatio } from './core/sharp';
-import { pinPage } from './ui/screen';
+import { autoFill, pinPage } from './ui/screen';
 import { loadFonts } from './ui/fonts';
 import { SIGNS } from './world/signs';
 import { Sights } from './systems/sights';
@@ -48,12 +48,16 @@ installWarp(scene, camera); G.settings = loadSettings(); G.input = new Input(can
 
 const post = new Post(renderer); let ready = false, sharp = new Sharpness(), dirty = false, grass: Grass;
 // after a lost graphics context (a phone that slept, a driver update) the city has to be sent again: start over from the save
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (G.mode !== 'title' && G.missions && !G.player?.dead) G.missions.save(); setTimeout(() => location.reload(), 600); });
-function resize() { const q = G.settings.quality, w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, pr = pixelRatio(w, h, devicePixelRatio, q, G.input.touch) * sharp.scale; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.setup(Math.max(2, canvas.width), Math.max(2, canvas.height), q === 'low' ? (G.input.touch ? 2 : 0) : 4); dirty = true; camera.aspect = w / h; camera.updateProjectionMatrix(); }
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (G.mode !== 'title' && G.missions && !G.player?.dead) G.missions.save(); if (G.input.touch) sessionStorage.setItem('palmera.lite', '1'); const n = document.createElement('p'); n.className = 'again'; n.textContent = '画面を読み込み直しています…'; document.body.append(n); setTimeout(() => location.reload(), 600); });
+/** This phone has already run out of graphics memory once: ask for less. */
+const lite = (() => { try { return sessionStorage.getItem('palmera.lite') === '1'; } catch { return false; } })();
+function resize() { const q = G.settings.quality, w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, pr = pixelRatio(w, h, devicePixelRatio, q, G.input.touch) * sharp.scale * (lite ? .75 : 1); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.setup(Math.max(2, canvas.width), Math.max(2, canvas.height), q === 'low' ? (G.input.touch && !lite ? 2 : 0) : 4); dirty = true; camera.aspect = w / h; camera.updateProjectionMatrix(); }
 function applyQuality() { const q = G.settings.quality; sharp = G.input.touch ? new Sharpness(q === 'low' ? .64 : .72, 1 / 28) : new Sharpness(); ready = true; post.useAo = post.useBloom = post.useRays = q !== 'low'; G.sky.dome.material.uniforms.vol.value = q === 'low' ? 0 : 1; G.sky.setShadow(q === 'high' ? 3072 : q === 'mid' ? 2048 : 1024, q === 'low' ? 60 : 95); grass.step = q === 'high' ? .3 : .42; G.npcs.max = q === 'high' ? 104 : q === 'mid' ? 60 : 24; G.traffic.max = q === 'high' ? 32 : q === 'mid' ? 21 : 12; G.traffic.maxParked = q === 'low' ? 8 : q === 'mid' ? 16 : 22; resize(); }
 // what counts is the size the picture is shown at: while a phone is being turned, innerWidth may still be the old one
-let shown = ''; const fit = () => { const k = canvas.clientWidth + 'x' + canvas.clientHeight + '@' + devicePixelRatio; if (ready && k !== shown) { shown = k; resize(); } };
-new ResizeObserver(fit).observe(canvas); addEventListener('resize', fit); addEventListener('orientationchange', () => { for (const t of [60, 300, 900]) setTimeout(fit, t); }); pinPage();
+let shown = '', settle = 0; const fit = () => { if (!ready) return; const k = canvas.clientWidth + 'x' + canvas.clientHeight + '@' + devicePixelRatio; if (k === shown) return; shown = k; camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight); camera.updateProjectionMatrix(); dirty = true;
+  // going full screen or turning a phone passes through many sizes: wait for the last one, for every new size costs tens of megabytes of graphics memory
+  clearTimeout(settle); settle = window.setTimeout(resize, G.input.touch ? 260 : 60); };
+new ResizeObserver(fit).observe(canvas); addEventListener('resize', fit); addEventListener('orientationchange', () => { for (const t of [60, 300, 900]) setTimeout(fit, t); }); pinPage(); autoFill();
 
 const next = () => new Promise<void>(r => setTimeout(r));
 async function boot() {
