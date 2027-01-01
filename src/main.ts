@@ -1,3 +1,5 @@
+import { Sharpness, pixelRatio } from './core/sharp';
+import { pinPage } from './ui/screen';
 import { loadFonts } from './ui/fonts';
 import { SIGNS } from './world/signs';
 import { Sights } from './systems/sights';
@@ -44,12 +46,14 @@ renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; r
 const scene = (G.scene = new THREE.Scene()), camera = (G.camera = new THREE.PerspectiveCamera(60, 1, .15, 2600));
 installWarp(scene, camera); G.settings = loadSettings(); G.input = new Input(canvas); G.audio = new GameAudio(); G.hud = new Hud(document.getElementById('ui')!); G.cam = new ChaseCam();
 
-const post = new Post(renderer); let ready = false, scale = 1, grass: Grass;
+const post = new Post(renderer); let ready = false, sharp = new Sharpness(), dirty = false, grass: Grass;
 // after a lost graphics context (a phone that slept, a driver update) the city has to be sent again: start over from the save
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (G.mode !== 'title' && G.missions && !G.player?.dead) G.missions.save(); setTimeout(() => location.reload(), 600); });
-function resize() { const q = G.settings.quality, pr = Math.min(devicePixelRatio, q === 'high' ? 1.5 : q === 'mid' ? 1 : G.input.touch ? 1.15 : .8) * scale; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); post.setup(Math.max(2, canvas.width), Math.max(2, canvas.height), q === 'low' ? 0 : 4); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
-function applyQuality() { const q = G.settings.quality; scale = 1; ready = true; post.useAo = post.useBloom = post.useRays = q !== 'low'; G.sky.dome.material.uniforms.vol.value = q === 'low' ? 0 : 1; G.sky.setShadow(q === 'high' ? 3072 : q === 'mid' ? 2048 : 1024, q === 'low' ? 60 : 95); grass.step = q === 'high' ? .3 : .42; G.npcs.max = q === 'high' ? 104 : q === 'mid' ? 60 : 24; G.traffic.max = q === 'high' ? 32 : q === 'mid' ? 21 : 12; G.traffic.maxParked = q === 'low' ? 8 : q === 'mid' ? 16 : 22; resize(); }
-addEventListener('resize', () => ready && resize());
+function resize() { const q = G.settings.quality, w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, pr = pixelRatio(w, h, devicePixelRatio, q, G.input.touch) * sharp.scale; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.setup(Math.max(2, canvas.width), Math.max(2, canvas.height), q === 'low' ? (G.input.touch ? 2 : 0) : 4); dirty = true; camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function applyQuality() { const q = G.settings.quality; sharp = G.input.touch ? new Sharpness(q === 'low' ? .64 : .72, 1 / 28) : new Sharpness(); ready = true; post.useAo = post.useBloom = post.useRays = q !== 'low'; G.sky.dome.material.uniforms.vol.value = q === 'low' ? 0 : 1; G.sky.setShadow(q === 'high' ? 3072 : q === 'mid' ? 2048 : 1024, q === 'low' ? 60 : 95); grass.step = q === 'high' ? .3 : .42; G.npcs.max = q === 'high' ? 104 : q === 'mid' ? 60 : 24; G.traffic.max = q === 'high' ? 32 : q === 'mid' ? 21 : 12; G.traffic.maxParked = q === 'low' ? 8 : q === 'mid' ? 16 : 22; resize(); }
+// what counts is the size the picture is shown at: while a phone is being turned, innerWidth may still be the old one
+let shown = ''; const fit = () => { const k = canvas.clientWidth + 'x' + canvas.clientHeight + '@' + devicePixelRatio; if (ready && k !== shown) { shown = k; resize(); } };
+new ResizeObserver(fit).observe(canvas); addEventListener('resize', fit); addEventListener('orientationchange', () => { for (const t of [60, 300, 900]) setTimeout(fit, t); }); pinPage();
 
 const next = () => new Promise<void>(r => setTimeout(r));
 async function boot() {
@@ -86,8 +90,8 @@ let last = performance.now(), slow = 0, fast = 0, titleT = 0, failed = 0;
 function loop(now: number) {
   requestAnimationFrame(loop); const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .05);
   if (G.mode === 'play') { try { sim(dt * (C.slow ? .4 : 1)); failed = 0; } catch (e) { console.error(e); if (++failed === 40) { G.missions.save(); G.hud.toast('問題が起きました。ページを読み込み直すと続きから遊べます'); } } G.hud.update(dt); } else if (G.mode === 'title') { titleT += dt; G.sky.hour = 18.35; G.time += dt; G.cam.title(titleT); G.city.update(dt, G.time); G.sky.update(dt, new THREE.Vector3(500, 0, 0), false); G.fx.update(dt, innerHeight); } else { G.input.poll(1, dt, G.time); if (G.input.hit('pause') || G.input.hit('map') || G.input.hit('wheel')) G.hud.closeAny(); G.input.endFrame(); }
-  G.audio.update(dt); if (G.mode === 'play' || G.mode === 'title') render();
+  G.audio.update(dt); if (G.mode === 'play' || G.mode === 'title' || (dirty && ready && G.player)) { render(); dirty = false; }
   // Drop internal resolution when the machine can't keep up, and recover slowly.
-  if (G.mode === 'play' && raw < .2) { if (raw > 1 / 40) { slow += raw; fast = 0; } else { slow = Math.max(0, slow - raw * .5); fast += raw; } if (slow > 2.5 && scale > .55) { scale -= .12; slow = 0; resize(); } else if (fast > 25 && scale < 1) { scale = Math.min(1, scale + .12); fast = 0; resize(); } }
+  if (G.mode === 'play' && !document.hidden && sharp.step(raw)) resize();
 }
 boot().catch(e => { console.error(e); const b = document.querySelector('.title .lead'); if (b) b.textContent = 'ゲームを起動できませんでした。WebGL2に対応したブラウザ(最新のChrome、Edge、Firefox、Safari)で開いてください。'; });

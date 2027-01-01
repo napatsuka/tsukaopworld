@@ -1,8 +1,9 @@
 /* Night-drive look: ink black, warm paper white, one hot signal colour. Numbers and Latin in a fast condensed italic, Japanese in a clean gothic, big moments in a heavy display face. */
 :root { --cream: #f7f4ee; --coral: #ff3f62; --sun: #ffc53d; --sea: #42d9c8; --cash: #86eda0; --ink: #0b0c11; --glass: #0b0c11b8; --line: #ffffff26; --jp: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif; --num: "Barlow Condensed", var(--jp); --disp: "Barlow Condensed", "Dela Gothic One", var(--jp); --ease: cubic-bezier(.16, 1, .3, 1); }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(--cream); font-family: var(--jp); font-weight: 500; font-synthesis: none; user-select: none; -webkit-user-select: none; touch-action: none; -webkit-font-smoothing: antialiased; }
-#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(--cream); font-family: var(--jp); font-weight: 500; font-synthesis: none; user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-font-smoothing: antialiased; }
+body { position: fixed; inset: 0; width: 100%; }
+#view { touch-action: none; position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #ui { position: fixed; inset: 0; pointer-events: none; font-size: clamp(13px, 1.55vmin + 2px, 18px); }
 ::selection { background: var(--coral); }
 kbd { display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .4em; margin-right: .65em; border-radius: 3px; background: var(--cream); color: var(--ink); font: 700 1em/1 var(--num); text-shadow: none; }
