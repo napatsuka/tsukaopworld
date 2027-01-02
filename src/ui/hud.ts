@@ -34,7 +34,7 @@ export class Hud {
   }
   private set(k: string, v: string, html = false) { if (this.last[k] === v) return; this.last[k] = v; html ? (this.e[k].innerHTML = v) : (this.e[k].textContent = v); }
   private anim(k: string) { const n = this.e[k]; n.classList.remove('show'); void n.offsetWidth; n.classList.add('show'); }
-  show(on: boolean) { this.root.classList.toggle('off', !on); this.touch.root.classList.toggle('on', on && G.input.touch); if (!on) this.touch.release(); }
+  show(on: boolean) { this.root.classList.toggle('off', !on); this.touch.root.classList.toggle('on', on && G.input.touch); this.touch.release(); }
   hurt(_from?: unknown) { this.hurtA = 1; buzz(30); } hitmark(kill: boolean, zone = '') { this.hitA = 1; this.e.hitm.classList.toggle('k', kill || zone === 'head'); buzz(kill ? 26 : 9); }
   headshot() { this.e.tag.textContent = 'ヘッドショット  +$25'; G.player.money += 25; this.anim('tag'); }
   /** Police escalation, in the middle of the upper screen. */

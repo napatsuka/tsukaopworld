@@ -22,6 +22,8 @@ export class Input {
   lock() { if (this.touch) return; try { const p = this.el.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* not available */ } }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
   set(a: Action, on: boolean, source = 'touch:' + a) { if (on) { if (!this.held.has(a)) this.down.add(a); this.held.add(a); this.src.set(source, a); } else { this.src.delete(source); if (![...this.src.values()].includes(a)) this.held.delete(a); } }
+  /** Ends everything held by one kind of control. */
+  letGo(prefix: string) { for (const [s, a] of [...this.src]) if (s.startsWith(prefix)) this.set(a, false, s); }
   is(a: Action) { return this.held.has(a); }
   hit(a: Action) { return this.down.has(a); }
   key(c: string) { return this.keys.has(c); }

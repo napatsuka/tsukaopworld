@@ -58,9 +58,9 @@ function applyQuality() { const q = G.settings.quality; sharp = G.input.touch ? 
 function crowd() { const q = G.settings.quality, k = [1, .7, .45][ease.level], n = (a: number) => Math.round(a * k); G.npcs.max = n(q === 'high' ? 104 : q === 'mid' ? 60 : 24); G.traffic.max = n(q === 'high' ? 32 : q === 'mid' ? 21 : 12); G.traffic.maxParked = n(q === 'low' ? 8 : q === 'mid' ? 16 : 22); }
 const pace = new Pace(); let drawn = 0;
 // what counts is the size the picture is shown at: while a phone is being turned, innerWidth may still be the old one
-let shown = '', settle = 0; const fit = () => { if (!ready) return; const k = canvas.clientWidth + 'x' + canvas.clientHeight + '@' + devicePixelRatio; if (k === shown) return; shown = k; camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight); camera.updateProjectionMatrix(); dirty = true;
+let shown = '', settle = 0, /** The picture gets a new size right before it is next drawn: changing it wipes the screen, which would show as a black flash. */ refit = false; const fit = () => { if (!ready) return; const k = canvas.clientWidth + 'x' + canvas.clientHeight + '@' + devicePixelRatio; if (k === shown) return; shown = k; camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight); camera.updateProjectionMatrix(); dirty = true;
   // going full screen or turning a phone passes through many sizes: wait for the last one, for every new size costs tens of megabytes of graphics memory
-  clearTimeout(settle); settle = window.setTimeout(resize, G.input.touch ? 260 : 60); };
+  clearTimeout(settle); settle = window.setTimeout(() => { refit = true; }, G.input.touch ? 260 : 60); };
 new ResizeObserver(fit).observe(canvas); addEventListener('resize', fit); addEventListener('orientationchange', () => { for (const t of [60, 300, 900]) setTimeout(fit, t); }); pinPage(); autoFill();
 
 const next = () => new Promise<void>(r => setTimeout(r));
@@ -69,7 +69,7 @@ async function boot() {
   await loadFonts(SIGNS.map(s => s[0]).join('') + '潮風夜更港町祭ソーダはじける、夏。星祭ビーチ野外ライブ月日夕方時パルメラ特設ステージ警察');
   G.ph = new Physics(); await G.ph.init(); G.hud.progress(.04); await next(); initSurfaces(); G.hud.progress(.08); await next();
   G.sky = new Sky(scene, renderer); G.sky.onThunder = () => G.audio.thunder(); G.city = new City(G.ph, scene); await G.city.build(async p => { G.hud.progress(.08 + p * .8); await next(); });
-  grass = new Grass(scene, G.city); G.ph.world.step(); G.veh = new Vehicles(G.ph, scene); G.hum = new Humans(scene, await people); loadCrowd().then(r => G.hum.join(r)).catch(() => {}); G.fx = new Fx(scene); G.player = new Player(); G.npcs = new Npcs(); G.traffic = new Traffic(); G.police = new Police(); G.missions = new Missions(); G.world = new World(scene); G.rooms = new Rooms(scene); G.air = new Airfield(scene); G.intro = new Skydive(); G.sights = new Sights(scene); G.crimes = new Crimes(); if (matchMedia('(pointer: coarse)').matches) G.hud.enableTouch(); applyQuality(); G.hud.map.bake(await photographCity(renderer, G.settings.quality === 'low' ? .8 : 1.6, async p => { G.hud.progress(.9 + p * .08); await next(); })); resize(); G.hud.onQuality = applyQuality;
+  grass = new Grass(scene, G.city); G.ph.world.step(); G.veh = new Vehicles(G.ph, scene); G.hum = new Humans(scene, await people); loadCrowd().then(r => G.hum.join(r)).catch(() => {}); G.fx = new Fx(scene); G.player = new Player(); G.npcs = new Npcs(); G.traffic = new Traffic(); G.police = new Police(); G.missions = new Missions(); G.world = new World(scene); G.rooms = new Rooms(scene); G.air = new Airfield(scene); G.intro = new Skydive(); G.sights = new Sights(scene); G.crimes = new Crimes(); if (matchMedia('(pointer: coarse)').matches) G.hud.enableTouch(); applyQuality(); G.hud.map.bake(await photographCity(renderer, G.settings.quality === 'low' ? .8 : 1.6, async p => { G.hud.progress(.9 + p * .08); await next(); })); resize(); G.hud.onQuality = () => { applyQuality(); render(); dirty = false; };
   camera.position.set(620, 40, 0); G.sky.update(0, new THREE.Vector3(500, 0, 0)); { // everything that shows up later in the game is prepared now, for the same picture buffer the game draws into: a shader built in the middle of a fight would stop the game
     const later = [new Heli(true), new Heli(false)], extra = prewarm(); scene.add(...extra); renderer.setRenderTarget(post.scene); await renderer.compileAsync(scene, camera); render(); renderer.setRenderTarget(null); scene.remove(...extra); later.forEach(h => h.dispose()); } G.hud.progress(1); G.hud.ready(!!loadGame()); G.hud.onStart = start;
   G.input.onLockLost = () => { if (G.mode === 'play' && !G.busy) G.hud.openPause(); }; document.addEventListener('visibilitychange', () => { if (document.hidden && G.mode === 'play') G.hud.openPause(); });
@@ -98,9 +98,9 @@ let last = performance.now(), slow = 0, fast = 0, titleT = 0, failed = 0;
 function loop(now: number) {
   requestAnimationFrame(loop); if (TOUCH && pace.early(now - last)) return; const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .05);
   if (G.mode === 'play') { try { sim(dt * (C.slow ? .4 : 1)); failed = 0; } catch (e) { console.error(e); if (++failed === 40) { G.missions.save(); G.hud.toast('問題が起きました。ページを読み込み直すと続きから遊べます'); } } G.hud.update(dt); } else if (G.mode === 'title') { titleT += dt; G.sky.hour = 18.35; G.time += dt; G.cam.title(titleT); G.city.update(dt, G.time); G.sky.update(dt, new THREE.Vector3(500, 0, 0), false); G.fx.update(dt, innerHeight); } else { G.input.poll(1, dt, G.time); if (G.input.hit('pause') || G.input.hit('map') || G.input.hit('wheel')) G.hud.closeAny(); G.input.endFrame(); }
-  G.audio.update(dt); if (G.mode === 'play' || G.mode === 'title' || (dirty && ready && G.player)) { render(); dirty = false; }
+  G.audio.update(dt); if (refit && ready) { refit = false; resize(); } if (G.mode === 'play' || G.mode === 'title' || (dirty && ready && G.player)) { render(); dirty = false; }
   // Drop internal resolution when the machine can't keep up, and recover slowly.
-  if (G.mode === 'play' && !document.hidden && sharp.step(raw)) resize();
+  if (G.mode === 'play' && !document.hidden && sharp.step(raw)) refit = true;
   if (TOUCH && G.mode === 'play' && !document.hidden && pace.step(raw, sharp.stuck)) { ease.level = pace.level; crowd(); }
 }
 boot().catch(e => { console.error(e); const b = document.querySelector('.title .lead'); if (b) b.textContent = 'ゲームを起動できませんでした。WebGL2に対応したブラウザ(最新のChrome、Edge、Firefox、Safari)で開いてください。'; });
