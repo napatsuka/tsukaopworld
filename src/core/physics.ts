@@ -11,6 +11,8 @@ export class Physics {
   async init() {
     await RAPIER.init();
     this.world = new RAPIER.World({ x: 0, y: -20, z: 0 });
+    // after every step the library looks through all 45,000 parts of the city for cloth or jelly that broke apart. There is none, and it took half of every frame
+    (this.world as unknown as { mapNewSoftBodies: () => void }).mapNewSoftBodies = () => {};
     this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   }
   box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, rotY = 0) {

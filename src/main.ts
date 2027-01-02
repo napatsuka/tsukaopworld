@@ -1,4 +1,5 @@
-import { Sharpness, pixelRatio } from './core/sharp';
+import { Pace, Sharpness, pixelRatio } from './core/sharp';
+import { TOUCH, ease, updateLean } from './systems/lean';
 import { autoFill, pinPage } from './ui/screen';
 import { loadFonts } from './ui/fonts';
 import { SIGNS } from './world/signs';
@@ -52,7 +53,10 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (G.mod
 /** This phone has already run out of graphics memory once: ask for less. */
 const lite = (() => { try { return sessionStorage.getItem('palmera.lite') === '1'; } catch { return false; } })();
 function resize() { const q = G.settings.quality, w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, pr = pixelRatio(w, h, devicePixelRatio, q, G.input.touch) * sharp.scale * (lite ? .75 : 1); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.setup(Math.max(2, canvas.width), Math.max(2, canvas.height), q === 'low' ? (G.input.touch && !lite ? 2 : 0) : 4); dirty = true; camera.aspect = w / h; camera.updateProjectionMatrix(); }
-function applyQuality() { const q = G.settings.quality; sharp = G.input.touch ? new Sharpness(q === 'low' ? .64 : .72, 1 / 28) : new Sharpness(); ready = true; post.useAo = post.useBloom = post.useRays = q !== 'low'; G.sky.dome.material.uniforms.vol.value = q === 'low' ? 0 : 1; G.sky.setShadow(q === 'high' ? 3072 : q === 'mid' ? 2048 : 1024, q === 'low' ? 60 : 95); grass.step = q === 'high' ? .3 : .42; G.npcs.max = q === 'high' ? 104 : q === 'mid' ? 60 : 24; G.traffic.max = q === 'high' ? 32 : q === 'mid' ? 21 : 12; G.traffic.maxParked = q === 'low' ? 8 : q === 'mid' ? 16 : 22; resize(); }
+function applyQuality() { const q = G.settings.quality; sharp = G.input.touch ? new Sharpness(q === 'low' ? .64 : .72, 1 / 28) : new Sharpness(); ready = true; post.useAo = post.useBloom = post.useRays = q !== 'low'; G.sky.dome.material.uniforms.vol.value = q === 'low' ? 0 : 1; G.sky.setShadow(q === 'high' ? 3072 : q === 'mid' ? 2048 : 1024, q === 'low' ? 60 : 95); grass.step = q === 'high' ? .3 : .42; crowd(); resize(); }
+/** How many people and cars are about. */
+function crowd() { const q = G.settings.quality, k = [1, .7, .45][ease.level], n = (a: number) => Math.round(a * k); G.npcs.max = n(q === 'high' ? 104 : q === 'mid' ? 60 : 24); G.traffic.max = n(q === 'high' ? 32 : q === 'mid' ? 21 : 12); G.traffic.maxParked = n(q === 'low' ? 8 : q === 'mid' ? 16 : 22); }
+const pace = new Pace(); let drawn = 0;
 // what counts is the size the picture is shown at: while a phone is being turned, innerWidth may still be the old one
 let shown = '', settle = 0; const fit = () => { if (!ready) return; const k = canvas.clientWidth + 'x' + canvas.clientHeight + '@' + devicePixelRatio; if (k === shown) return; shown = k; camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight); camera.updateProjectionMatrix(); dirty = true;
   // going full screen or turning a phone passes through many sizes: wait for the last one, for every new size costs tens of megabytes of graphics memory
@@ -83,19 +87,20 @@ function sim(dt: number) {
   G.dt = dt; G.time += dt; G.input.poll(G.settings.sens, dt, G.time);
   if (G.input.hit('pause')) { G.hud.openPause(); G.input.endFrame(); return; } if (G.input.hit('map')) { G.hud.openPause(); G.input.endFrame(); return; }
   G.rooms.update(dt); G.world.update(dt); G.air.update(dt); G.missions.update(dt); G.intro.update(dt); G.player.update(dt); G.traffic.update(dt); G.police.update(dt); G.npcs.update(dt); updateRags(dt); G.sights.update(dt); G.crimes.update(dt); if (G.input.hit('wheel')) G.hud.pick(); G.input.endFrame();
-  const sub = Math.max(1, Math.ceil(dt / .018)), h = dt / sub; for (let i = 0; i < sub; i++) { G.veh.step(h, U.uWet.value); G.ph.world.timestep = h; G.ph.world.step(); G.veh.sync(); updateCars(h); }
+  const sub = Math.max(1, Math.ceil(dt / (TOUCH ? .026 : .018))), h = dt / sub; for (let i = 0; i < sub; i++) { G.veh.step(h, U.uWet.value); G.ph.world.timestep = h; G.ph.world.step(); G.veh.sync(); updateCars(h); }
   if (G.player.car) G.player.pos.copy(G.player.car.pos); updateShots(dt); G.cam.update(dt); G.fx.vehicles(dt); G.fx.update(dt, innerHeight * .8); G.city.update(dt, G.time); G.sky.update(dt, G.player.focus); G.rooms.light(dt); adaptation(dt); grass.update(camera.position, G.settings.quality !== 'low');
 }
 /** The eye opens up a little when the street around the player lies in shade. */
 let shadeT = 0, adapt = 1; function adaptation(dt: number) { shadeT -= dt; if (shadeT < 0) { shadeT = .25; const c = camera.position, d = U.uSunDir.value; let s = 0; for (const [x, z] of [[0, 0], [5, 3], [-5, -3], [3, -5], [-3, 5]]) if (G.ph.cast(c.x + x, c.y + 1, c.z + z, d.x, d.y, d.z, 160) >= 0) s++; shade = s / 5; } adapt += ((U.uIndoor.value > .5 ? 1 : 1 + .52 * shade * (1 - G.sky.night)) - adapt) * Math.min(1, dt * 1.4); }
 let shade = 0;
-function render() { if (G.mode !== 'title') { G.veh.render(); G.npcs.render(); } const n = G.sky.night; post.sun.copy(U.uSunDir.value); post.shaft = (1 - n) * (1 - G.sky.rain) * (1 - U.uIndoor.value * .8) * .42; post.bloom.strength = .1 + n * .2; post.render(scene, camera, G.sky.exposure * adapt, G.time); }
+function render() { if (TOUCH) { updateLean(G.dt || .016, camera.position); renderer.shadowMap.autoUpdate = false; if (drawn++ % (2 + ease.level) === 0 || G.mode !== 'play') renderer.shadowMap.needsUpdate = true; } if (G.mode !== 'title') { G.veh.render(); G.npcs.render(); } const n = G.sky.night; post.sun.copy(U.uSunDir.value); post.shaft = (1 - n) * (1 - G.sky.rain) * (1 - U.uIndoor.value * .8) * .42; post.bloom.strength = .1 + n * .2; post.render(scene, camera, G.sky.exposure * adapt, G.time); }
 let last = performance.now(), slow = 0, fast = 0, titleT = 0, failed = 0;
 function loop(now: number) {
-  requestAnimationFrame(loop); const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .05);
+  requestAnimationFrame(loop); if (TOUCH && pace.early(now - last)) return; const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .05);
   if (G.mode === 'play') { try { sim(dt * (C.slow ? .4 : 1)); failed = 0; } catch (e) { console.error(e); if (++failed === 40) { G.missions.save(); G.hud.toast('問題が起きました。ページを読み込み直すと続きから遊べます'); } } G.hud.update(dt); } else if (G.mode === 'title') { titleT += dt; G.sky.hour = 18.35; G.time += dt; G.cam.title(titleT); G.city.update(dt, G.time); G.sky.update(dt, new THREE.Vector3(500, 0, 0), false); G.fx.update(dt, innerHeight); } else { G.input.poll(1, dt, G.time); if (G.input.hit('pause') || G.input.hit('map') || G.input.hit('wheel')) G.hud.closeAny(); G.input.endFrame(); }
   G.audio.update(dt); if (G.mode === 'play' || G.mode === 'title' || (dirty && ready && G.player)) { render(); dirty = false; }
   // Drop internal resolution when the machine can't keep up, and recover slowly.
   if (G.mode === 'play' && !document.hidden && sharp.step(raw)) resize();
+  if (TOUCH && G.mode === 'play' && !document.hidden && pace.step(raw, sharp.stuck)) { ease.level = pace.level; crowd(); }
 }
 boot().catch(e => { console.error(e); const b = document.querySelector('.title .lead'); if (b) b.textContent = 'ゲームを起動できませんでした。WebGL2に対応したブラウザ(最新のChrome、Edge、Firefox、Safari)で開いてください。'; });

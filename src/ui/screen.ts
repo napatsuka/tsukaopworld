@@ -3,7 +3,15 @@ const doc = document as Document & Old, root = document.documentElement as HTMLE
 let wanted = true;
 /** iPhones only give the whole screen to pages that were added to the home screen. */
 export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-export const canFill = () => !!(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
+const UA = () => navigator.userAgent;
+/** The little browser inside LINE, Instagram and the like. It has no whole screen, and asking for one can leave the page stuck. */
+export const inApp = () => /\bLine\/|Instagram|FBAN|FBAV|FB_IAB|Twitter|TikTok|musical_ly|BytedanceWebview|MicroMessenger|KAKAOTALK|; wv\)/i.test(UA());
+/** Address that opens this page in the phone's own browser. */
+export function outside(ua = UA(), href = location.href) {
+  const u = new URL(href); u.hash = ''; if (/\bLine\//i.test(ua)) { u.searchParams.set('openExternalBrowser', '1'); return u.href; }
+  if (/Android/i.test(ua)) return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;action=android.intent.action.VIEW;end`; return 'x-safari-' + u.href;
+}
+export const canFill = () => !inApp() && !!(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
 const installed = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || !!(navigator as { standalone?: boolean }).standalone;
 export const isFull = () => !!(document.fullscreenElement || doc.webkitFullscreenElement) || installed();
 let asked = -9999, refused = 0;

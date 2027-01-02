@@ -10,6 +10,7 @@ import { coast, groundAt, noise, onPlate, sandy } from './land';
 import { Physics, RAPIER, GRP, groups, SEA } from '../core/physics';
 import { mulberry, pick, range, Rng, smooth, clamp } from '../core/math';
 import { Foliage } from './foliage';
+import { TOUCH, addBlock } from '../systems/lean';
 import { gate, painted, promenade, quarterBlock, quarterOf, railClear, railway, scramble, streetTree, tower } from './quarters';
 import { SIGNS, signAtlas, signIndex, signUV } from './signs';
 
@@ -48,7 +49,7 @@ export class City {
   constructor(public ph: Physics, scene: THREE.Scene) { scene.add(this.group); }
 
   add(b: GeoBuilder, cast = true, mat: THREE.Material = cityMat) {
-    if (b.empty) return; const m = new THREE.Mesh(sendOnce(b.buildSmall()), mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
+    if (b.empty) return; const m = new THREE.Mesh(sendOnce(b.buildSmall()), mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; if (TOUCH) addBlock(m); this.group.add(m); return m;
   }
   async build(progress: (p: number) => Promise<void>) {
     this.ground(); this.roads(); this.coast(); await progress(.15);
@@ -490,7 +491,7 @@ const n = Math.max(1, Math.ceil(len / 13)); for (let i = 0; i < n; i++) { const 
       g.cyl(px, 0, pz, .12, .09, 6.2, 6, '#3c4245', S.METAL); this.ph.post(px, pz, .14, 6); const hx = X + dx * 8.9 + rx * 3.2, hz = Z + dz * 8.9 + rz * 3.2; g.beam([px, 6, pz], [hx, 6, hz], .1, '#3c4245', S.METAL); g.box(hx, 5.1, hz, dx ? .28 : .5, 1.5, dz ? .28 : .5, '#22272a'); for (let k = 0; k < 3; k++) g.box(hx - dx * .2, 6.42 - k * .45, hz - dz * .2, dx ? .3 : .4, .04, dz ? .3 : .4, '#22272a');
       for (let k = 0; k < 3; k++) items.push({ x: hx - dx * .16, y: 6.3 - k * .45, z: hz - dz * .16, n, h: dx !== 0, k });
     } }
-    this.add(g); this.lights = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), items.length); const m = new THREE.Matrix4(), c = new THREE.Color(0);
+    this.add(g); this.lights = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, TOUCH ? 5 : 8, TOUCH ? 3 : 6), new THREE.MeshBasicMaterial({ toneMapped: false }), items.length); const m = new THREE.Matrix4(), c = new THREE.Color(0);
     items.forEach((t, i) => { this.lights.setMatrixAt(i, m.makeTranslation(t.x, t.y, t.z)); this.lights.setColorAt(i, c); this.lightInfo.push(t); }); this.lights.frustumCulled = false; this.group.add(this.lights);
   }
   private makePools() {

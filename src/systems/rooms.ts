@@ -3,6 +3,7 @@ import { G } from '../game';
 import { cityMat, paneMat, U } from '../world/materials';
 import { Door, Place, RoomKind, Use, doorGeo, furnish } from '../world/interior';
 import { GeoBuilder, sendOnce } from '../world/geo';
+import { lean } from './lean';
 import { VENUES, VenueKind } from '../world/venues';
 import { RAPIER, G_STATIC } from '../core/physics';
 import { CAST, copLook, lookOf, randomLook } from '../entities/humans';
@@ -32,7 +33,7 @@ export class Rooms {
 
   private build(p: Place) {
     const { geo, cols } = furnish(p, G.ph), c = geo.attributes.aCell as THREE.BufferAttribute; for (let i = 0; i < c.count; i++) c.setX(i, 0);
-    const mesh = new THREE.Mesh(sendOnce(geo), cityMat); mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; G.scene.add(mesh); return { mesh, cols };
+    const mesh = new THREE.Mesh(sendOnce(geo), cityMat); mesh.castShadow = !lean(); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; G.scene.add(mesh); return { mesh, cols };
   }
   private open(p: Place) {
     const l: Live = { ...this.build(p), people: [], warned: 0 }; this.live.set(p, l); const shop = p.kind !== 'house' && p.kind !== 'villa', h = G.sky.hour, home = h < 8 || h > 18.5 ? .8 : .5; if (p.home || (this.used.get('gone' + p.seed) ?? -1) > G.time) return;
@@ -49,7 +50,7 @@ export class Rooms {
       if (!pl.car || pl.speed < 9) { const n = want.find(q => !this.live.has(q.p)); if (n) { this.open(n.p); opened = true; } }
       for (const r of G.city.rooms) { const v = Math.hypot(r.x - cam.x, r.z - cam.z) - r.r < (low ? 40 : 85); r.mesh.visible = v; r.glass.visible = Math.hypot(r.x - cam.x, r.z - cam.z) - r.r < 190; }
       const todo = !pl.car || pl.speed < 32; const jump = Math.hypot(f.x - this.last.x, f.z - this.last.z) > 45; this.last.copy(f); const wait: { q: (typeof G.city.details)[number]; v: number }[] = []; for (const q of G.city.details) { const v = Math.hypot(q.x - cam.x, q.z - cam.z) - q.r; if (q.mesh) { if (v > (low ? 55 : 115)) { G.scene.remove(q.mesh); q.mesh.geometry.dispose(); q.mesh = null; } } else if (v < (low ? 32 : 80)) wait.push({ q, v }); }
-      wait.sort((a, b) => a.v - b.v); if (wait.length && !jump && wait[0].v < 25) this.t = .08; if (todo && (!opened || jump)) for (const { q: best } of wait.slice(0, jump ? 14 : 1)) { const g = new GeoBuilder(); for (const d of best.draws) d(g, !best.seen); best.seen = true; const m = best.mesh = new THREE.Mesh(sendOnce(g.buildSmall()), cityMat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; G.scene.add(m); }
+      wait.sort((a, b) => a.v - b.v); if (wait.length && !jump && wait[0].v < 25) this.t = .08; if (todo && (!opened || jump)) for (const { q: best } of wait.slice(0, jump ? 14 : 1)) { const g = new GeoBuilder(); for (const d of best.draws) d(g, !best.seen); best.seen = true; const m = best.mesh = new THREE.Mesh(sendOnce(g.buildSmall()), cityMat); m.castShadow = !lean(); m.receiveShadow = true; m.matrixAutoUpdate = false; G.scene.add(m); }
       this.nearDoors = []; const lim = low ? 70 : 120; for (const d of this.doors) { const q = Math.abs(d.cx - cam.x) + Math.abs(d.cz - cam.z); d.far = q + Math.abs(d.y - cam.y); if (q < lim * 1.4) this.nearDoors.push(d); else if (d.open) { d.open = 0; d.col.setEnabled(true); } } this.nearDoors.sort((p, q) => p.far - q.far); for (const d of this.nearDoors.splice(MAXD * 1.8)) if (d.open) { d.open = 0; d.col.setEnabled(true); }
     }
     this.inside = pl.car ? null : this.at(pl.pos.x, pl.pos.y + .3, pl.pos.z); this.swing(dt);

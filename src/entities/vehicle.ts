@@ -5,6 +5,8 @@ import { buildPlane, buildProp, discMat } from './planeModels';
 import { clamp, damp, lerp } from '../core/math';
 import { C } from '../core/cheatState';
 import { makePoolMaterial } from '../world/materials';
+import { G } from '../game';
+import { lean } from '../systems/lean';
 
 export const PAINTS = ['#8e1712', '#d7d6d1', '#0c0d0f', '#5f666b', '#1a3352', '#a5a9aa', '#2b2e31', '#c4c2b8', '#24402f', '#5a1420', '#77695a', '#c98a1c', '#134a55'];
 export type Driver = 'none' | 'player' | 'ai' | 'cop' | 'racer' | 'target';
@@ -109,9 +111,10 @@ export class Vehicles {
   sync() { for (const v of this.list) v.sync(); }
   nearest(p: THREE.Vector3, r: number, f: (v: Vehicle) => boolean = () => true) { let b: Vehicle | null = null, bd = r; for (const v of this.list) { const d = v.pos.distanceTo(p); if (d < bd && f(v)) { bd = d; b = v; } } return b; }
   render() {
-    const n = {} as Record<CarType, number>; let w = 0, bm = 0, np = 0, nd = 0; const dark = new THREE.Color('#1a1817'), c = new THREE.Color();
-    for (const v of this.list) { const i = n[v.type] ?? 0; if (i >= MAX) continue; n[v.type] = i + 1; const r = this.m[v.type]; v.visual(M); r.paint.setMatrixAt(i, M); r.detail.setMatrixAt(i, M); r.glass.setMatrixAt(i, M); r.paint.setColorAt(i, v.dead ? dark : c.copy(v.color).lerp(dark, .35 * (1 - clamp(v.hp / v.spec.hp, 0, 1)))); r.detail.setColorAt(i, v.dead ? dark : c.setRGB(1, 1, 1));
-      const on = v.driver !== 'none' && !v.dead; r.state.setXYZW(i, on ? 1 : 0, on && v.braking ? 1 : 0, v.siren && !v.dead ? 1 : 0, v.dead ? 1 : 0); for (let k = 0; k < 4 && w < 400; k++) this.wheels.setMatrixAt(w++, v.wheelMatrix(k, M));
+    const n = {} as Record<CarType, number>; let w = 0, bm = 0, np = 0, nd = 0; const dark = new THREE.Color('#1a1817'), c = new THREE.Color(), few = lean(), eye = G.camera.position, look = few ? G.camera.getWorldDirection(new THREE.Vector3()) : V;
+    for (const t of Object.keys(this.m) as CarType[]) this.m[t].detail.castShadow = !few; this.wheels.castShadow = !few;
+    for (const v of this.list) { let far = 0; if (few) { far = v.pos.distanceTo(eye); if (far > 260 || (far > 22 && V.copy(v.pos).sub(eye).dot(look) < far * .25)) continue; } const i = n[v.type] ?? 0; if (i >= MAX) continue; n[v.type] = i + 1; const r = this.m[v.type]; v.visual(M); r.paint.setMatrixAt(i, M); r.detail.setMatrixAt(i, M); r.glass.setMatrixAt(i, M); r.paint.setColorAt(i, v.dead ? dark : c.copy(v.color).lerp(dark, .35 * (1 - clamp(v.hp / v.spec.hp, 0, 1)))); r.detail.setColorAt(i, v.dead ? dark : c.setRGB(1, 1, 1));
+      const on = v.driver !== 'none' && !v.dead; r.state.setXYZW(i, on ? 1 : 0, on && v.braking ? 1 : 0, v.siren && !v.dead ? 1 : 0, v.dead ? 1 : 0); for (let k = 0; k < 4 && w < 400 && far < 120; k++) this.wheels.setMatrixAt(w++, v.wheelMatrix(k, M));
       if (v.spec.fly?.prop && np < 16) { v.propMatrix(M); this.prop.setMatrixAt(np++, M); if (v.driver !== 'none') this.disc.setMatrixAt(nd++, M); }
       if (on && bm < 100 && v.up.y > .8 && !v.spec.fly) { M.compose(V.copy(v.pos).addScaledVector(v.fwd, v.spec.half[2] + 6).setY(v.pos.y + .06), v.quat, W.set(6, 1, 13)); this.beams.setMatrixAt(bm, M); this.beams.setColorAt(bm++, c.setRGB(.42, .38, .28)); } }
     for (const t of Object.keys(this.m) as CarType[]) { const r = this.m[t], k = n[t] ?? 0; r.paint.count = r.detail.count = r.glass.count = k; r.glass.instanceMatrix.needsUpdate = r.paint.instanceMatrix.needsUpdate = r.detail.instanceMatrix.needsUpdate = r.state.needsUpdate = true; if (r.paint.instanceColor) r.paint.instanceColor.needsUpdate = r.detail.instanceColor!.needsUpdate = true; }
