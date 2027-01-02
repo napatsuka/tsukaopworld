@@ -18,12 +18,13 @@ interface Trees { m: THREE.InstancedMesh; lods: THREE.BufferGeometry[]; s: THREE
 const blocks: Block[] = [], trees: Trees[] = [];
 export function addBlock(m: THREE.Mesh) {
   const g = m.geometry, ends = bySize(g); g.computeBoundingSphere(); const b: Block = { m, ends, s: g.boundingSphere!, near: true }; blocks.push(b); let keep = 0;
-  m.onBeforeShadow = () => { keep = g.drawRange.count; if (lean()) g.setDrawRange(0, Math.min(keep, ends[b.near ? 2 : 1])); }; m.onAfterShadow = () => g.setDrawRange(0, keep);
+  m.onBeforeShadow = () => { keep = g.drawRange.count; if (lean()) g.setDrawRange(0, Math.min(keep, ends[b.near ? 2 : inn ? 0 : 1])); }; m.onAfterShadow = () => g.setDrawRange(0, keep);
 }
 export const addTrees = (m: THREE.InstancedMesh, lods: THREE.BufferGeometry[]) => { trees.push({ m, lods, s: m.boundingSphere! }); };
-let t = 0; const was = new THREE.Vector3(1e9, 0, 0);
+let t = 0, inn = false; const was = new THREE.Vector3(1e9, 0, 0);
+/** From inside a building only a little of the street can be seen, through its windows. */
 export function updateLean(dt: number, c: THREE.Vector3) {
-  if (!TOUCH || ((t -= dt) > 0 && was.distanceToSquared(c) < 400)) return; t = .3; was.copy(c); const on = lean(), f = [1, .75, .5][ease.level] * (G.settings.quality === 'mid' ? 1.6 : 1);
-  for (const b of blocks) { const d = (b.s.center.distanceTo(c) - b.s.radius) / f; b.near = d < 0 && !ease.level; b.m.geometry.setDrawRange(0, !on ? Infinity : b.ends[d > 320 ? 0 : d > 130 ? 1 : d > 45 ? 2 : 3]); }
-  for (const q of trees) { const d = (q.s.center.distanceTo(c) - q.s.radius) / f; q.m.geometry = q.lods[!on ? 0 : d > 15 ? 2 : 1]; }
+  const now = !!G.rooms && G.rooms.indoor > .5; if (!TOUCH || ((t -= dt) > 0 && now === inn && was.distanceToSquared(c) < 400)) return; t = .3; inn = now; was.copy(c); const on = lean(), f = [1, .75, .5][ease.level] * (inn ? .35 : 1) * (G.settings.quality === 'mid' ? 1.6 : 1);
+  for (const b of blocks) { const d = (b.s.center.distanceTo(c) - b.s.radius) / f; b.near = d < 0 && !ease.level && !inn; b.m.geometry.setDrawRange(0, !on ? Infinity : b.ends[inn && d < 45 ? 2 - +(d > 0) : d > 320 ? 0 : d > 130 ? 1 : d > 45 ? 2 : 3]); }
+  for (const q of trees) { const d = (q.s.center.distanceTo(c) - q.s.radius) / f; q.m.geometry = q.lods[!on ? 0 : inn || d > 15 ? 2 : 1]; q.m.castShadow = !(on && inn); q.m.visible = !(on && inn && d > 60); }
 }

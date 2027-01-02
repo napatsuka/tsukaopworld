@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GeoBuilder, S } from './geo';
+import { GeoBuilder, Plan, S } from './geo';
 import { mulberry, pick, range, Rng } from '../core/math';
 import { GRP, groups, Physics, RAPIER } from '../core/physics';
 import { VENUES, VenueKind } from './venues';
@@ -254,8 +254,8 @@ const VILLA: F = (p, k, r) => { const { a, d } = B(p), x = -a / 2, z = -d * .45;
 const FURNISH: Partial<Record<RoomKind, F>> = { house: HOUSE_, cafe: CAFE, bar: BAR, mart: MART, clothes: CLOTHES, music: MUSIC, hotel: HOTEL, laundry: LAUNDRY, guns: GUNS, bank: BANK, hospital: HOSP, police: POLI, villa: VILLA, stairs: furnishCore };
 /** Lift to the roof, set into the back wall. */
 const liftDoor = (p: Place, k: Kit) => { const x = p.w / 2 - 1.2, l = k.at(x, -p.d + .12); if (p.kind !== 'hotel') { l.box(0, 0, 0, 1.3, 2.35, .06, '#8a8d8c', S.CHROME); for (const e of [-1, 1]) l.box(e * .28, .02, .035, .53, 2.15, .02, '#c0c4c4', S.CHROME); l.box(.78, 1.1, .03, .1, .2, .03, '#2a2a2a', S.GLOSS); l.ball(.78, 1.22, .05, .018, '#ffb040', S.BULB, 1, 1); } p.uses.push({ kind: 'lift', x, y: 0, z: -p.d + 1 }); };
-/** Builds the furniture mesh data and colliders for one place, and fills in its interaction points. */
-export function furnish(p: Place, ph: Physics) { const g = new GeoBuilder(), cols: RAPIER.Collider[] = []; p.uses.length = 0; p.spots.length = 0; const kit = new Kit(g, p.f, p.seed, cols, ph); (FURNISH[p.kind] ?? VENUES[p.kind as VenueKind].make)(p, kit, mulberry(Math.floor(p.seed * 1e6))); if (p.roof && p.kind !== 'stairs') liftDoor(p, kit); return { geo: g.build(), cols }; }
+/** Plans the furniture of one place, sets up its colliders and fills in its interaction points. */
+export function furnish(p: Place, ph: Physics) { const plan = new Plan(), cols: RAPIER.Collider[] = []; p.uses.length = 0; p.spots.length = 0; const kit = new Kit(plan, p.f, p.seed, cols, ph); (FURNISH[p.kind] ?? VENUES[p.kind as VenueKind].make)(p, kit, mulberry(Math.floor(p.seed * 1e6))); if (p.roof && p.kind !== 'stairs') liftDoor(p, kit); return { plan, cols }; }
 export function doorGeo(type: 0 | 1) { // hinge at x=0, leaf towards +x, unit width/height scaled per door
   const g = new GeoBuilder(), k = new Kit(g, new Frame(0, 0, 0, 0)); if (type === 0) { k.box(.5, 0, 0, 1, 1, .045, '#ffffff', S.GLOSS); for (const e of [-1, 1]) { for (const [y, h] of [[.08, .36], [.52, .4]]) for (const x of [.28, .72]) { k.box(x, y, e * .024, .3, h, .012, '#e6e6e6', S.GLOSS, { taper: .9 }); } k.box(.92, .455, e * .03, .045, .1, .012, '#c8b070', S.CHROME); k.beam([.92, .5, e * .06], [.82, .5, e * .06], .018, '#c8b070', S.CHROME); k.beam([.92, .5, e * .03], [.92, .5, e * .06], .016, '#c8b070', S.CHROME); } }
   else { for (const x of [.035, .965]) k.box(x, 0, 0, .07, 1, .045, '#ffffff', S.GLOSS); k.box(.5, 0, 0, 1, .09, .045, '#ffffff', S.GLOSS); k.box(.5, .955, 0, 1, .045, .045, '#ffffff', S.GLOSS); for (const e of [-1, 1]) k.beam([.88, .36, e * .06], [.88, .6, e * .06], .025, '#d0d2d0', S.CHROME); }

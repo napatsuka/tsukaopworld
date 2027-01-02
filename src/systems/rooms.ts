@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { G } from '../game';
 import { cityMat, paneMat, U } from '../world/materials';
 import { Door, Place, RoomKind, Use, doorGeo, furnish } from '../world/interior';
-import { GeoBuilder, sendOnce } from '../world/geo';
+import { GeoBuilder, Plan, sendOnce } from '../world/geo';
 import { lean } from './lean';
 import { VENUES, VenueKind } from '../world/venues';
 import { RAPIER, G_STATIC } from '../core/physics';
@@ -10,7 +10,7 @@ import { CAST, copLook, lookOf, randomLook } from '../entities/humans';
 import type { Npc } from '../entities/npcs';
 import { angDiff, clamp, damp, lerp } from '../core/math';
 
-interface Live { mesh: THREE.Mesh; cols: RAPIER.Collider[]; people: Npc[]; warned: number }
+interface Live { mesh: THREE.Mesh | null; cols: RAPIER.Collider[]; people: Npc[]; warned: number }
 interface Shut extends Door { col: RAPIER.Collider; far: number }
 const LABEL: Record<string, string> = { ...Object.fromEntries(Object.entries(VENUES).map(([k, v]) => [k, v.label])), house: '民家', cafe: 'カフェ', bar: 'バー', mart: '売店', clothes: '洋品店', music: 'レコード店', hotel: 'ホテル', laundry: 'コインランドリー', guns: '銃砲店', bank: '銀行', hospital: '病院', police: '警察署', villa: 'ヴィラ', stairs: '階段室' };
 const HELLO: Record<string, string[]> = { ...Object.fromEntries(Object.entries(VENUES).map(([k, v]) => [k, v.hello])), cafe: ['いらっしゃい。好きな席にどうぞ。', '焼きたてだよ。'], bar: ['やあ、何にする?', '騒ぎはごめんだよ。'], mart: ['いらっしゃいませ。', '冷たいのは奥だよ。'], clothes: ['その服、そろそろ替えどきじゃない?', 'ゆっくり見ていって。'], music: ['今日はいい盤が入ってるよ。'], hotel: ['ようこそ。お部屋のご用意ができます。'], guns: ['撃つなら外でな。', '弾は足りてるか?'], bank: ['お次の方、どうぞ。'], hospital: ['どこか痛みますか?'], police: ['ご用件は?'] };
@@ -31,29 +31,35 @@ export class Rooms {
   /** Somewhere outside to come back to when a save is loaded. */
   safe() { const p = this.inside; return p ? { x: p.door[0] + Math.sin(p.f.yaw) * 2, z: p.door[2] + Math.cos(p.f.yaw) * 2 } : null; }
 
-  private build(p: Place) {
-    const { geo, cols } = furnish(p, G.ph), c = geo.attributes.aCell as THREE.BufferAttribute; for (let i = 0; i < c.count; i++) c.setX(i, 0);
-    const mesh = new THREE.Mesh(sendOnce(geo), cityMat); mesh.castShadow = !lean(); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; G.scene.add(mesh); return { mesh, cols };
+  // Furniture is put together a little in every picture: a whole house at once would make the game stop for a moment.
+  private jobs: Generator<void>[] = []; private busy = new Set<object>();
+  private work(ms: number) { const t = performance.now(); while (this.jobs.length) { const j = this.jobs[0]; if (j.next().done) this.jobs.splice(this.jobs.indexOf(j), 1); if (performance.now() - t > ms) break; } }
+  private *build(p: Place, l: Live): Generator<void> {
+    if (this.live.get(p) !== l) return; for (const c of l.cols) G.ph.world.removeCollider(c, false); const { plan, cols } = furnish(p, G.ph), g = new GeoBuilder(); l.cols = cols; yield; for (let i = 0; i < plan.steps.length; i += 24) { plan.play(g, i, i + 24); yield; if (this.live.get(p) !== l) return; } const geo = g.build(), c = geo.attributes.aCell as THREE.BufferAttribute; for (let i = 0; i < c.count; i++) c.setX(i, 0);
+    const mesh = new THREE.Mesh(sendOnce(geo), cityMat); mesh.castShadow = !lean(); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; if (l.mesh) { G.scene.remove(l.mesh); l.mesh.geometry.dispose(); } G.scene.add(l.mesh = mesh);
   }
-  private open(p: Place) {
-    const l: Live = { ...this.build(p), people: [], warned: 0 }; this.live.set(p, l); const shop = p.kind !== 'house' && p.kind !== 'villa', h = G.sky.hour, home = h < 8 || h > 18.5 ? .8 : .5; if (p.home || (this.used.get('gone' + p.seed) ?? -1) > G.time) return;
-    for (const s of p.spots) { if (!s.clerk && Math.random() > (shop ? .75 : home)) continue; const [x, y, z] = p.f.P(s.x, s.y, s.z), n = G.npcs.add('ped', x, z, y); n.look = randomLook(); n.yaw = p.f.yaw + s.yaw; n.home = n.pos.clone(); n.state = 'idle'; n.seat = s.seat; n.resident = true; n.clerk = !!s.clerk; if (s.clerk && p.kind === 'police') n.look = copLook(); if (s.clerk && p.kind === 'hospital') n.look = { ...lookOf(Math.random() < .5 ? CAST.casual : CAST.slim), top: '#e4eeed', bottom: '#8fb0b0', shoe: '#e4e4e0', style: 0 }; l.people.push(n); }
+  private open(p: Place) { const l: Live = { mesh: null, cols: [], people: [], warned: 0 }; this.live.set(p, l); this.jobs.unshift(this.fill(p, l)); }
+  private *fill(p: Place, l: Live): Generator<void> {
+    yield* this.build(p, l); if (this.live.get(p) !== l) return; yield; const shop = p.kind !== 'house' && p.kind !== 'villa', h = G.sky.hour, home = h < 8 || h > 18.5 ? .8 : .5; if (p.home || (this.used.get('gone' + p.seed) ?? -1) > G.time) return;
+    for (const s of p.spots) { if (this.live.get(p) !== l) return; if (!s.clerk && Math.random() > (shop ? .75 : home)) continue; const [x, y, z] = p.f.P(s.x, s.y, s.z), n = G.npcs.add('ped', x, z, y); n.look = randomLook(); n.yaw = p.f.yaw + s.yaw; n.home = n.pos.clone(); n.state = 'idle'; n.seat = s.seat; n.resident = true; n.clerk = !!s.clerk; if (s.clerk && p.kind === 'police') n.look = copLook(); if (s.clerk && p.kind === 'hospital') n.look = { ...lookOf(Math.random() < .5 ? CAST.casual : CAST.slim), top: '#e4eeed', bottom: '#8fb0b0', shoe: '#e4e4e0', style: 0 }; l.people.push(n); yield; }
   }
-  private close(p: Place) { const l = this.live.get(p); if (!l) return; G.scene.remove(l.mesh); l.mesh.geometry.dispose(); for (const c of l.cols) G.ph.world.removeCollider(c, false); for (const n of l.people) { if (n.state === 'dead') this.used.set('gone' + p.seed, G.time + 600); n.gone = true; } this.live.delete(p); }
-  private redo(p: Place) { const l = this.live.get(p); if (!l) return; G.scene.remove(l.mesh); l.mesh.geometry.dispose(); for (const c of l.cols) G.ph.world.removeCollider(c, false); Object.assign(l, this.build(p)); }
+  private close(p: Place) { const l = this.live.get(p); if (!l) return; if (l.mesh) { G.scene.remove(l.mesh); l.mesh.geometry.dispose(); } for (const c of l.cols) G.ph.world.removeCollider(c, false); for (const n of l.people) { if (n.state === 'dead') this.used.set('gone' + p.seed, G.time + 600); n.gone = true; } this.live.delete(p); }
+  private redo(p: Place) { const l = this.live.get(p); if (l) this.jobs.unshift(this.build(p, l)); }
+  /** Small things on the outside of a building. */
+  private *dressUp(q: (typeof G.city.details)[number]): Generator<void> { this.busy.add(q); const g = new GeoBuilder(), first = !q.seen; q.seen = true; for (const d of q.draws) { const plan = new Plan(); d(plan, first); yield; for (let i = 0; i < plan.steps.length; i += 24) { plan.play(g, i, i + 24); yield; } } const m = new THREE.Mesh(sendOnce(g.buildSmall()), cityMat); yield; m.castShadow = !lean(); m.receiveShadow = true; m.matrixAutoUpdate = false; G.scene.add(q.mesh = m); this.busy.delete(q); }
 
   update(dt: number) {
-    const pl = G.player, f = pl.focus, cam = G.camera.position; this.t -= dt;
+    const pl = G.player, f = pl.focus, cam = G.camera.position; let rush = false; this.t -= dt;
     if (this.t < 0) {
       this.t = .2; this.near = []; for (const p of G.city.places) { const dx = p.f.x - f.x, dz = p.f.z - f.z; if (dx * dx + dz * dz > 8100) continue; const up = Math.max(0, p.f.y - 1 - f.y, f.y - p.f.y - p.top); this.near.push({ p, d: Math.max(0, this.box(p, f.x, f.z)) + up * .8 }); } this.near.sort((a, b) => a.d - b.d);
       let opened = false; const low = G.settings.quality === 'low', reach = low ? 14 : 30, cap = low ? 3 : 9, want = this.near.filter(n => n.d < reach).slice(0, cap); for (const p of [...this.live.keys()]) { const n = this.near.find(q => q.p === p); if (!n || n.d > reach + 14 || (this.live.size > cap && !want.includes(n))) this.close(p); }
       if (!pl.car || pl.speed < 9) { const n = want.find(q => !this.live.has(q.p)); if (n) { this.open(n.p); opened = true; } }
-      for (const r of G.city.rooms) { const v = Math.hypot(r.x - cam.x, r.z - cam.z) - r.r < (low ? 40 : 85); r.mesh.visible = v; r.glass.visible = Math.hypot(r.x - cam.x, r.z - cam.z) - r.r < 190; }
-      const todo = !pl.car || pl.speed < 32; const jump = Math.hypot(f.x - this.last.x, f.z - this.last.z) > 45; this.last.copy(f); const wait: { q: (typeof G.city.details)[number]; v: number }[] = []; for (const q of G.city.details) { const v = Math.hypot(q.x - cam.x, q.z - cam.z) - q.r; if (q.mesh) { if (v > (low ? 55 : 115)) { G.scene.remove(q.mesh); q.mesh.geometry.dispose(); q.mesh = null; } } else if (v < (low ? 32 : 80)) wait.push({ q, v }); }
-      wait.sort((a, b) => a.v - b.v); if (wait.length && !jump && wait[0].v < 25) this.t = .08; if (todo && (!opened || jump)) for (const { q: best } of wait.slice(0, jump ? 14 : 1)) { const g = new GeoBuilder(); for (const d of best.draws) d(g, !best.seen); best.seen = true; const m = best.mesh = new THREE.Mesh(sendOnce(g.buildSmall()), cityMat); m.castShadow = !lean(); m.receiveShadow = true; m.matrixAutoUpdate = false; G.scene.add(m); }
+      for (const r of G.city.rooms) { const v = Math.hypot(r.x - cam.x, r.z - cam.z) - r.r < (low ? 40 : 85); r.mesh.visible = v && !(lean() && this.indoor > .5 && Math.hypot(r.x - cam.x, r.z - cam.z) - r.r > 14); r.glass.visible = Math.hypot(r.x - cam.x, r.z - cam.z) - r.r < 190; }
+      const todo = !pl.car || pl.speed < 32; const jump = Math.hypot(f.x - this.last.x, f.z - this.last.z) > 45; rush = jump; this.last.copy(f); const wait: { q: (typeof G.city.details)[number]; v: number }[] = []; for (const q of G.city.details) { const v = Math.hypot(q.x - cam.x, q.z - cam.z) - q.r; if (q.mesh) { if (v > (low ? 55 : 115)) { G.scene.remove(q.mesh); q.mesh.geometry.dispose(); q.mesh = null; } } else if (v < (low ? 32 : 80) && !this.busy.has(q)) wait.push({ q, v }); }
+      wait.sort((a, b) => a.v - b.v); if (wait.length && !jump && wait[0].v < 25) this.t = .08; if (todo && (!opened || jump) && (jump || this.jobs.length < 3)) for (const { q } of wait.slice(0, jump ? 14 : 1)) this.jobs.push(this.dressUp(q));
       this.nearDoors = []; const lim = low ? 70 : 120; for (const d of this.doors) { const q = Math.abs(d.cx - cam.x) + Math.abs(d.cz - cam.z); d.far = q + Math.abs(d.y - cam.y); if (q < lim * 1.4) this.nearDoors.push(d); else if (d.open) { d.open = 0; d.col.setEnabled(true); } } this.nearDoors.sort((p, q) => p.far - q.far); for (const d of this.nearDoors.splice(MAXD * 1.8)) if (d.open) { d.open = 0; d.col.setEnabled(true); }
     }
-    this.inside = pl.car ? null : this.at(pl.pos.x, pl.pos.y + .3, pl.pos.z); this.swing(dt);
+    this.inside = pl.car ? null : this.at(pl.pos.x, pl.pos.y + .3, pl.pos.z); if (this.jobs.length) this.work(rush ? 1e9 : this.inside && !this.live.get(this.inside)?.mesh ? 6 : lean() ? 2 : 4); this.swing(dt);
     const lp = this.inside && this.live.get(this.inside); if (this.inside && lp) this.visit(this.inside, lp, dt); if (this.seated) this.sitting(); if (this.up) this.down();
   }
   private swing(dt: number) {

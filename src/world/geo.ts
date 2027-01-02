@@ -112,6 +112,8 @@ export class GeoBuilder {
   clear() { this.pos = []; this.nor = []; this.col = []; this.dat = []; this.cel = []; this.idx = []; }
   /** Same as `build` with short normals and colours: a quarter less memory, for everything that makes up the city. */
   buildSmall() { const g = this.build(), sh = (a: number[], k: number, T: typeof Int16Array | typeof Uint16Array) => { const o = new T(a.length); for (let i = 0; i < a.length; i++) o[i] = Math.round(Math.max(k > 40000 ? 0 : -1, Math.min(1, a[i])) * k); return new THREE.BufferAttribute(o, 3, true); }; g.setAttribute('normal', sh(this.nor, 32767, Int16Array)); g.setAttribute('color', sh(this.col, 65535, Uint16Array)); return g; }
+  /** What `d` draws belongs inside a building and gets no daylight. */
+  indoors(d: (g: GeoBuilder) => void) { const a = this.cel.length; d(this); for (let i = a; i < this.cel.length; i += 2) this.cel[i] = 0; }
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -121,4 +123,24 @@ export class GeoBuilder {
     g.setAttribute('aCell', new THREE.Float32BufferAttribute(this.cel, 2)); g.setIndex(this.idx); g.computeBoundingSphere();
     return g;
   }
+}
+
+type Step = (g: GeoBuilder) => void;
+/** Writes down what is to be built instead of building it, so that the work can be spread over many pictures. */
+export class Plan extends GeoBuilder {
+  steps: Step[] = [];
+  override get empty() { return !this.steps.length; }
+  /** Builds steps `from` to `to` for real. */
+  play(g: GeoBuilder, from = 0, to = this.steps.length) { for (let i = from; i < Math.min(to, this.steps.length); i++) this.steps[i](g); }
+  override vert(): number { throw new Error('a plan has no points to refer to'); }
+  override indoors(d: (g: GeoBuilder) => void) { const p = new Plan(); d(p); for (const s of p.steps) this.steps.push(g => g.indoors(s)); }
+  override quad(...a: Parameters<GeoBuilder['quad']>) { this.steps.push(g => g.quad(...a)); }
+  override tri(...a: Parameters<GeoBuilder['tri']>) { this.steps.push(g => g.tri(...a)); }
+  override box(...a: Parameters<GeoBuilder['box']>) { this.steps.push(g => g.box(...a)); }
+  override cyl(...a: Parameters<GeoBuilder['cyl']>) { this.steps.push(g => g.cyl(...a)); }
+  override ball(...a: Parameters<GeoBuilder['ball']>) { this.steps.push(g => g.ball(...a)); }
+  override sack(...a: Parameters<GeoBuilder['sack']>) { this.steps.push(g => g.sack(...a)); }
+  override leaf(...a: Parameters<GeoBuilder['leaf']>) { this.steps.push(g => g.leaf(...a)); }
+  override soft(...a: Parameters<GeoBuilder['soft']>) { this.steps.push(g => g.soft(...a)); }
+  override beam(...a: Parameters<GeoBuilder['beam']>) { this.steps.push(g => g.beam(...a)); }
 }

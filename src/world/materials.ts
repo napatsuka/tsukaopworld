@@ -21,12 +21,13 @@ vec3 frameN(vec3 N, vec3 eye, vec2 uv, vec2 nxy){ vec3 q0=dFdx(eye), q1=dFdy(eye
 vec3 bumpN(vec3 N, vec3 eye, float h){ vec3 q0=dFdx(eye), q1=dFdy(eye), r1=cross(q1,N), r2=cross(N,q0); float det=dot(q0,r1); vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(abs(det)*N-g); }
 `;
 /** Rooms: each zone is a box with one lamp and one window. Anything inside a zone is lit by it, so light never leaks through walls. */
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const ROOM = /* glsl */`
 uniform float uIndoor; uniform int uRoomN; uniform vec4 uRoomA[10], uRoomB[10], uRoomL[10], uRoomW[10]; uniform vec3 uRoomC;
 vec3 roomLight(vec3 P, vec3 N, inout float inside){
   vec3 E=vec3(0.); if(uRoomN<1) return E;
   for(int i=0;i<10;i++){ if(i>=uRoomN) break; vec3 a=uRoomA[i].xyz-.12, b=uRoomB[i].xyz+.12; vec3 q=max(max(a-P,P-b),0.); float o=dot(q,q); if(o>5.||q.y>.3) continue; bool own=o<1e-4; if(own) inside=1.; float edge=own?1.:.3*exp(-o*1.1);
-    vec3 d; float r2,w; if(uRoomB[i].w>.5){ vec2 h=(b.xz-a.xz)*.25; vec3 c=vec3((a.x+b.x)*.5,uRoomL[i].y,(a.z+b.z)*.5); for(int k=0;k<4;k++){ d=c+vec3(k<2?-h.x:h.x,0.,(k==0||k==2)?-h.y:h.y)-P; r2=dot(d,d); w=max(0.,(dot(d*inversesqrt(r2+1e-4),N)+.45)/1.45); E+=uRoomC*uRoomL[i].w*edge*(w*1.25/(1.+r2*.26)+.028); } }
+    vec3 d; float r2,w; if(uRoomB[i].w>.5){ ${PHONE ? '/* one wide lamp instead of four: a phone works this out for every point of the picture */ d=vec3((a.x+b.x)*.5,uRoomL[i].y,(a.z+b.z)*.5)-P; r2=dot(d,d); w=max(0.,(dot(d*inversesqrt(r2+1e-4),N)+.45)/1.45); E+=uRoomC*uRoomL[i].w*edge*(w*4.1/(1.+r2*.15)+.112);' : `vec2 h=(b.xz-a.xz)*.25; vec3 c=vec3((a.x+b.x)*.5,uRoomL[i].y,(a.z+b.z)*.5); for(int k=0;k<4;k++){ d=c+vec3(k<2?-h.x:h.x,0.,(k==0||k==2)?-h.y:h.y)-P; r2=dot(d,d); w=max(0.,(dot(d*inversesqrt(r2+1e-4),N)+.45)/1.45); E+=uRoomC*uRoomL[i].w*edge*(w*1.25/(1.+r2*.26)+.028); }`} }
     else { d=uRoomL[i].xyz-P; r2=dot(d,d); w=max(0.,(dot(d*inversesqrt(r2+1e-4),N)+.45)/1.45); E+=uRoomC*uRoomL[i].w*edge*(w*3.7/(1.+r2*.42)+.11); }
     d=uRoomW[i].xyz-P; r2=dot(d,d); w=max(0.,(dot(d*inversesqrt(r2+1e-4),N)+.35)/1.35); E+=(uAmb*1.15+uSunCol*.2)*uRoomW[i].w*edge*(w*3.1/(1.+r2*.34)+.09); }
   return E;
