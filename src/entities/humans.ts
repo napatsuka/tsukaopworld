@@ -138,7 +138,7 @@ export class Humans {
   join(rigs: Rig[]) { this.ppl.rigs.push(...rigs); for (const r of rigs) { this.body.push(r.geos.map(this.mk)); if (r.group) (GROUPS[r.group] ??= []).push({ cast: this.body.length - 1, fem: r.fem, dye: r.dye! }); } }
   private each(f: (b: Batch) => void) { for (const c of this.body) for (const b of c) f(b); }
   begin() { this.n = 0; this.ge.fill(0); this.gn = Array(HOLD.length).fill(0); this.each(b => (b.n = 0)); }
-  end() { this.tex.needsUpdate = true; this.each(b => { b.geo.instanceCount = b.n; b.mesh.visible = b.n > 0; if (b.n) b.row.needsUpdate = true; }); for (let k = 1; k < HOLD.length; k++) { this.guns[k].count = this.gn[k]; this.guns[k].instanceMatrix.needsUpdate = true; } this.gear.forEach((m, k) => { m.count = this.ge[k]; m.instanceMatrix.needsUpdate = true; }); }
+  end() { this.tex.needsUpdate = true; this.each(b => { b.geo.instanceCount = b.n; b.mesh.visible = b.n > 0; if (b.n) b.row.needsUpdate = true; }); for (let k = 1; k < HOLD.length; k++) { this.guns[k].visible = this.gn[k] > 0; this.guns[k].count = this.gn[k]; this.guns[k].instanceMatrix.needsUpdate = true; } this.gear.forEach((m, k) => { m.visible = this.ge[k] > 0; m.count = this.ge[k]; m.instanceMatrix.needsUpdate = true; }); }
   private put(b: Batch, r: number) { b.row.setX(b.n++, r); }
   /** Two-bone IK in root space. The wrist frame is given by `hand`. */
   private ik(rg: Rig, sx: number, hand: M4, pole: THREE.Vector3) {

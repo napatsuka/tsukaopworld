@@ -64,7 +64,7 @@ export class Rooms {
       const was = d.open; d.open = lerp(d.open, hit ? 1 : 0, damp(hit ? 7 : 4, dt)); if (!hit && d.open < .02 && was >= .02) { d.open = 0; d.col.setEnabled(true); }
       const k = d.type; if (n[k] >= MAXD) continue; Q.setFromAxisAngle(UP, d.yaw + d.dir * d.open * 1.62); M.compose(V.set(d.x, d.y + .012, d.z), Q, SC.set(d.w, d.h - .02, 1)); this.leaf[k].setMatrixAt(n[k], M); this.leaf[k].setColorAt(n[k], C.set(d.tint)); n[k]++; if (k) this.pane.setMatrixAt(pn++, M);
     }
-    this.leaf.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }); this.pane.count = pn; this.pane.instanceMatrix.needsUpdate = true;
+    this.leaf.forEach((m, k) => { m.visible = n[k] > 0; m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }); this.pane.visible = pn > 0; this.pane.count = pn; this.pane.instanceMatrix.needsUpdate = true;
   }
 
   /** Runs after the camera and sky so that eyes adapt to being indoors. */
